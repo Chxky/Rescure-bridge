@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Function to check roles via custom claims
+    function isAdmin() {
+      return request.auth != null && request.auth.token.role == 'admin';
+    }
+    
+    function isFieldOfficer() {
+      return request.auth != null && request.auth.token.role == 'field_officer';
+    }
+
+    function isDonor() {
+      return request.auth != null && request.auth.token.role == 'donor';
+    }
+
+    match /citizens/{citizenId} {
+      // Citizens can only read/write their own data. Admins and officers can read all.
+      allow read: if request.auth != null && (request.auth.uid == citizenId || isAdmin() || isFieldOfficer());
+      allow write: if request.auth != null && (request.auth.uid == citizenId || isAdmin());
+    }
+    
+    match /warnings/{warningId} {
+      allow read: if true; // Public can see warnings
+      allow write: if isAdmin();
+    }
+    
+    match /evacuations/{evacuationId} {
+      allow read: if true; // Public can read evacuation status
+      allow write: if isAdmin() || isFieldOfficer();
+    }
+    
+    match /safeZoneCheckins/{checkinId} {
+      // Only officers can check people into safe zones
+      allow read: if isAdmin() || isFieldOfficer();
+      allow write: if isFieldOfficer() || isAdmin();
+    }
+    
+    match /damageReports/{reportId} {
+      // Anyone auth'd can submit damage report, but only admin/officers can read others'
+      allow read: if isAdmin() || isFieldOfficer() || (request.auth != null && resource.data.reportedBy == request.auth.uid);
+      allow create: if request.auth != null;
+      allow update, delete: if isAdmin() || isFieldOfficer();
+    }
+    
+    match /aidPackages/{packageId} {
+      allow read: if isAdmin() || isFieldOfficer() || isDonor();
+      allow write: if isAdmin() || isDonor(); // Donors/Admin can create packages
+    }
+    
+    match /aidDistributions/{distributionId} {
+      allow read: if isAdmin() || isFieldOfficer() || isDonor();
+      // Only field officers can distribute aid
+      allow write: if isFieldOfficer() || isAdmin();
+    }
+    
+    match /resilienceSuppliers/{supplierId} {
+      allow read: if true; // Public
+      allow write: if isAdmin();
+    }
+  }
+}
